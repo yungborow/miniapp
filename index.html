@@ -68,7 +68,6 @@ label span{color:var(--accent);font-variant-numeric:tabular-nums;font-weight:800
 #pieces .piece-select{flex:1}
 #pieces .drag-grip{touch-action:none;width:44px;min-height:44px;padding:8px;cursor:grab;text-align:center;user-select:none}
 #pieces .drag-grip::before{content:'';display:inline-block;width:14px;height:12px;background:repeating-linear-gradient(to bottom,currentColor 0 2px,transparent 2px 5px)}
-#pieces .piece-row{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #pieces .drag-source{opacity:.55}
 #pieces .drop-target{outline:2px solid var(--accent)}
 #pieces .join-button{align-self:center;min-height:36px;font-size:12px}
@@ -189,7 +188,6 @@ button.primary{background:linear-gradient(145deg,#d052ff,#8a20ed 55%,#5e0dc5);bo
       <p class="tip">Выбери фрагмент ниже, затем настрой кадр, цвет и размытие в других разделах.</p>
       <div id="pieces" class="pieces"></div>
       <div class="row"><button id="moveEarlier">Переместить выше</button><button id="moveLater">Переместить ниже</button></div>
-      <div class="scrub" style="margin:8px 0"><span id="pieceVolumeVal">Громкость фрагмента: 100%</span><input id="pieceVolume" type="range" min="0" max="100" step="1" value="100" aria-label="Громкость фрагмента"></div>
       <div class="row"><button id="pieceEdit">Настроить</button><button id="pieceCopy">Копировать настройки</button><button id="pieceRemove">Удалить</button></div>
       <div id="copyTargets" class="card" hidden></div>
     </div>
@@ -385,7 +383,7 @@ function normalize(){
 }
 
 let history=[],future=[];
-const pieceKeys=['camera_percent','fits','blur_regions','color','effect','volume'];
+const pieceKeys=['camera_percent','fits','blur_regions','color','effect'];
 function pieceSettings(){
   const composition={};
   for(const key of pieceKeys)if(data.composition[key]!==undefined)composition[key]=data.composition[key];
@@ -564,11 +562,6 @@ function advanceCutPreview(atEnd=false){
   // Adjacent source ranges can continue playing without an extra seek.
   const contiguous=Math.abs(current.end-start)<0.001&&video.currentTime>=start&&video.currentTime<plan.ranges[next].end;
   playRange(next,contiguous?video.currentTime:start);
-}
-function enforceSegments(t){if(cutPreview)advanceCutPreview();}
-function applyVolume(){
-  const v=clamp((data.composition.volume??100)/100,0,1);
-  try{if(video.volume!==v)video.volume=v;const m=v===0;if(video.muted!==m)video.muted=m;}catch{}
 }
 function togglePlay(){if(cutPreview)stopCutPreview();else startCutPreview(null,true);}
 $('playBtn').onclick=togglePlay;
@@ -934,7 +927,7 @@ window.addEventListener('resize',()=>{ed.dirty=true;pv.dirty=true;});
 /* ---------- Нарезка ---------- */
 const r2t=v=>Math.round(v*100)/100;
 function setPieces(list){
-  const D=dur();list=list.map(([a,b])=>[r2t(a),r2t(b)]).filter(([a,b])=>b-a>=0.1);
+  const D=dur();list=list.map(([a,b])=>[r2t(a),r2t(b)]).filter(([a,b])=>b-a>=0.1).sort((x,y)=>x[0]-y[0]);
   data.composition.segments=!data.composition.segment_settings&&list.length===1&&list[0][0]<=0.05&&list[0][1]>=D-0.05?[]:list;
 }
 function mergedPieces(list){const out=[];for(const [a,b] of list){const last=out[out.length-1];if(last&&a-last[1]<0.05)last[1]=Math.max(last[1],b);else out.push([a,b]);}return out;}
@@ -944,30 +937,9 @@ function renderCutTool(){
   $('cutInfo').textContent=data.composition.segments?.length?`На выходе ${total.toFixed(1)} с из ${dur().toFixed(1)} с · кусков: ${p.length}`:`Весь клип · ${dur().toFixed(1)} с`;
   $('activePiece').hidden=!data.composition.segment_settings;
   $('activePiece').textContent=`Настройки фрагмента ${ui.piece+1} из ${p.length}`;
-  const parts=data.composition.segment_settings;
-  const volOf=i=>i===ui.piece?data.composition.volume:parts?.[i]?.composition?.volume;
-  p.forEach(([a,b],i)=>{
-    const row=document.createElement('div');row.className='piece-row';
-    const btn=document.createElement('button');btn.type='button';btn.className='piece-select';
-    const v=volOf(i);
-    btn.textContent=`${i+1}.  ${clock(a)} — ${clock(b)}  ·  ${(b-a).toFixed(1)} с${v!==undefined&&v<100?`  ·  🔉 ${v}%`:''}`;
-    btn.classList.toggle('active',i===ui.piece);
-    btn.onclick=()=>{if(pieceDrag.suppress)return;stopCutPreview();selectPiece(i);video.pause();video.currentTime=a;renderCutTool();pv.dirty=true;haptic('select');};
-    row.append(btn);
-    if(p.length>1){const grip=document.createElement('button');grip.type='button';grip.className='drag-grip';grip.setAttribute('aria-label',`Перетащить фрагмент ${i+1}`);row.append(grip);}
-    list.append(row);
-    if(i<p.length-1){
-      const j=document.createElement('button');j.type='button';j.className='join-button';j.dataset.join=String(i);
-      j.textContent=`↻ Проверить стык ${i+1} → ${i+2}`;
-      j.onclick=()=>{if(cutPreview?.join===i){stopCutPreview();return;}startCutPreview(i);};
-      list.append(j);
-    }
-  });
+  p.forEach(([a,b],i)=>{const btn=document.createElement('button');btn.textContent=`${i+1}.  ${clock(a)} — ${clock(b)}  ·  ${(b-a).toFixed(1)} с`;btn.classList.toggle('active',i===ui.piece);btn.onclick=()=>{selectPiece(i);video.pause();video.currentTime=a;renderCutTool();pv.dirty=true;haptic('select');};list.append(btn);});
   $('cutDelete').disabled=p.length<2;$('cutReset').disabled=!data.composition.segments?.length;
   $('pieceRemove').disabled=p.length<2;
-  $('moveEarlier').disabled=ui.piece<=0;$('moveLater').disabled=ui.piece>=p.length-1;
-  const vol=data.composition.volume??100;$('pieceVolume').value=vol;$('pieceVolumeVal').textContent=`Громкость фрагмента: ${vol}%`;
-  syncPreviewControls();
 }
 $('cutSplit').onclick=()=>{
   const t=video.currentTime||0,p=pieces(),i=p.findIndex(([a,b])=>t>a+0.1&&t<b-0.1);
@@ -980,7 +952,7 @@ $('cutSplit').onclick=()=>{
 };
 $('cutDelete').onclick=()=>{const p=pieces();if(p.length<2){showError('Это единственный кусок.');return;}checkpoint();const index=ui.piece,[a,b]=p[index],parts=data.composition.segment_settings;const next=index===0?1:index-1;selectPiece(next);parts?.splice(index,1);setPieces(p.filter((_,i)=>i!==index));ui.piece=next>index?next-1:next;syncAll();invalidate();haptic('medium');toast(`Кусок ${clock(a)} — ${clock(b)} удалён`);};
 function trimPiece(start){
-  const t=video.currentTime||0,p=pieces().map(x=>[...x]),i=ui.piece,[a,b]=p[i],others=p.filter((_,j)=>j!==i),prev=Math.max(0,...others.filter(x=>x[1]<=a+0.01).map(x=>x[1])),next=Math.min(dur(),...others.filter(x=>x[0]>=b-0.01).map(x=>x[0]));
+  const t=video.currentTime||0,p=pieces().map(x=>[...x]),i=ui.piece,[a,b]=p[i],prev=i>0?p[i-1][1]:0,next=i<p.length-1?p[i+1][0]:dur();
   if(start){if(t<prev-0.01||t>b-0.1){showError('Начало должно быть раньше конца куска и не заходить на соседний.');return;}p[i][0]=t;}
   else{if(t>next+0.01||t<a+0.1){showError('Конец должен быть позже начала куска и не заходить на соседний.');return;}p[i][1]=t;}
   checkpoint();setPieces(p);syncAll();invalidate();haptic('light');
@@ -1013,78 +985,7 @@ document.querySelectorAll('[data-seek]').forEach(button=>button.onclick=()=>{
   pv.dirty=true;
 });
 $('cutReset').onclick=()=>{checkpoint();data.composition.segments=[];delete data.composition.segment_settings;ui.piece=0;syncAll();invalidate();toast('Снова весь клип');};
-$('cutPlay').onclick=()=>{if(cutPreview){stopCutPreview();return;}startCutPreview();};
-
-function movePiece(from,to){
-  const p=pieces();
-  if(p.length<2||from===to||from<0||to<0||from>=p.length||to>=p.length)return;
-  stopCutPreview();checkpoint();
-  const parts=data.composition.segment_settings||p.map(()=>pieceSettings());
-  const segs=p.map(x=>[...x]);
-  const [seg]=segs.splice(from,1),[set]=parts.splice(from,1);
-  segs.splice(to,0,seg);parts.splice(to,0,set);
-  data.composition.segments=segs;data.composition.segment_settings=parts;
-  ui.piece=-1;selectPiece(to);
-  syncAll();invalidate();haptic('medium');
-}
-$('moveEarlier').onclick=()=>movePiece(ui.piece,ui.piece-1);
-$('moveLater').onclick=()=>movePiece(ui.piece,ui.piece+1);
-
-/* перетаскивание: ручка сразу, остальная строка — после долгого нажатия */
-const pieceDrag={g:null,timer:0,suppress:false};
-(function(){
-  const list=$('pieces'),rows=()=>[...list.querySelectorAll('.piece-row')];
-  const clearMarks=()=>rows().forEach(r=>r.classList.remove('drop-target','drag-source'));
-  const targetAt=y=>{let best=0,bd=Infinity;rows().forEach((el,i)=>{const b=el.getBoundingClientRect(),d=Math.abs(y-(b.top+b.height/2));if(d<bd){bd=d;best=i;}});return best;};
-  function begin(){
-    const g=pieceDrag.g;if(!g)return;
-    g.active=true;stopCutPreview();
-    try{list.setPointerCapture(g.id);}catch{}
-    rows()[g.from]?.classList.add('drag-source');haptic('light');
-  }
-  function finish(apply){
-    clearTimeout(pieceDrag.timer);
-    const g=pieceDrag.g;pieceDrag.g=null;
-    if(!g)return;
-    clearMarks();
-    if(g.active){
-      pieceDrag.suppress=true;setTimeout(()=>{pieceDrag.suppress=false;},400);
-      if(apply)movePiece(g.from,g.to);
-    }
-  }
-  list.addEventListener('pointerdown',e=>{
-    const row=e.target.closest('.piece-row');
-    if(!row||pieces().length<2||(e.pointerType==='mouse'&&e.button!==0))return;
-    const from=rows().indexOf(row);
-    pieceDrag.g={from,to:from,id:e.pointerId,x:e.clientX,y:e.clientY,active:false};
-    if(e.target.closest('.drag-grip'))begin();
-    else{clearTimeout(pieceDrag.timer);pieceDrag.timer=setTimeout(begin,350);}
-  });
-  list.addEventListener('pointermove',e=>{
-    const g=pieceDrag.g;if(!g||e.pointerId!==g.id)return;
-    if(!g.active){if(Math.hypot(e.clientX-g.x,e.clientY-g.y)>8){clearTimeout(pieceDrag.timer);pieceDrag.g=null;}return;}
-    const to=targetAt(e.clientY);
-    if(to!==g.to||!rows()[to]?.classList.contains('drop-target')){
-      g.to=to;rows().forEach((r,i)=>r.classList.toggle('drop-target',i===to&&to!==g.from));
-    }
-  });
-  list.addEventListener('pointerup',e=>{if(pieceDrag.g&&e.pointerId===pieceDrag.g.id)finish(true);});
-  list.addEventListener('pointercancel',()=>finish(false));
-  list.addEventListener('lostpointercapture',()=>{if(pieceDrag.g?.active)finish(false);});
-  list.addEventListener('touchmove',e=>{if(pieceDrag.g?.active&&e.cancelable)e.preventDefault();},{passive:false});
-  list.addEventListener('contextmenu',e=>e.preventDefault());
-})();
-
-/* громкость выбранного фрагмента */
-$('pieceVolume').addEventListener('pointerdown',()=>checkpoint());
-$('pieceVolume').addEventListener('touchstart',()=>checkpoint(),{passive:true});
-$('pieceVolume').addEventListener('input',()=>{
-  const v=Number($('pieceVolume').value);
-  if(v>=100)delete data.composition.volume;else data.composition.volume=v;
-  $('pieceVolumeVal').textContent=`Громкость фрагмента: ${v}%`;
-  applyVolume();invalidate();
-});
-$('pieceVolume').addEventListener('change',()=>{savePiece();renderCutTool();});
+$('cutPlay').onclick=()=>{if(!videoOk){showError('Видео недоступно — нарезку можно сделать, но посмотреть нельзя.');return;}video.currentTime=pieces()[0][0];video.play().catch(()=>{});};
 
 /* ---------- Цензура: маски ---------- */
 function renderCensorTool(){
@@ -1215,11 +1116,6 @@ function syncAll(){
 }
 function syncPlay(){$('playBtn').textContent=video.paused?'▶':'❚❚';pv.dirty=true;}
 function loop(){
-  try{loopBody();}catch(e){console.error(e);}
-  requestAnimationFrame(loop);
-}
-function loopBody(){
-  applyVolume();
   let t=video.currentTime||0;const playing=!video.paused&&!video.ended;
   if(playing)enforceSegments(t);
   t=video.currentTime||0;
@@ -1227,6 +1123,7 @@ function loopBody(){
   if(playing&&data.composition.segment_settings&&!overlays.length){const i=pieces().findIndex(([a,b])=>t>=a&&t<b);if(i>=0&&i!==ui.piece)selectPiece(i);}
   if(pv.dirty||playing||t!==pv.lastT){pv.dirty=false;pv.lastT=t;renderPreview();drawTimeline();$('tNow').textContent=clock(t);}
   if(ed.open&&(ed.dirty||playing)){ed.dirty=false;renderEditor();}
+  requestAnimationFrame(loop);
 }
 function setupVideo(){
   if(!payload.video){toast('Ссылки на видео нет — предпросмотр по обложке.');return;}
@@ -1237,8 +1134,6 @@ function setupVideo(){
     videoOk=false;$('playBtn').disabled=true;toast('Видео не загрузилось — предпросмотр по обложке.');
   });
   for(const ev of ['play','pause','ended'])video.addEventListener(ev,syncPlay);
-  video.addEventListener('ended',()=>advanceCutPreview(true));
-  video.addEventListener('pause',()=>{if(cutPreview&&!video.ended&&!video.seeking){cutPreview=null;syncPreviewControls();}});
   video.addEventListener('timeupdate',()=>{if(!video.paused)enforceSegments(video.currentTime);});
   video.addEventListener('seeked',()=>{pv.dirty=true;ed.dirty=true;if(ed.open){$('edScrub').value=video.currentTime;$('edTime').textContent=clock(video.currentTime);}});
   video.src=payload.video_cors||payload.video;
