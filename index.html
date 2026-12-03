@@ -155,6 +155,8 @@ button.primary{background:linear-gradient(145deg,#d052ff,#8a20ed 55%,#5e0dc5);bo
     <button id="undo" class="icon ghost" aria-label="Отменить" disabled><svg class="i" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
     <button id="redo" class="icon ghost" aria-label="Повторить" disabled><svg class="i" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
   </header>
+  <div id="trimLoupe" hidden><canvas width="264" height="148"></canvas><output></output></div>
+  <main id="sheet">
   <section class="stage"><div class="pvwrap"><canvas id="preview" width="540" height="960" aria-label="Предпросмотр 9:16. Нажми на блок, чтобы выделить область"></canvas><div id="vignette" hidden></div></div></section>
   <div class="transport">
     <button id="playBtn" class="icon" aria-label="Играть / пауза" disabled>▶</button>
@@ -163,8 +165,6 @@ button.primary{background:linear-gradient(145deg,#d052ff,#8a20ed 55%,#5e0dc5);bo
     <span id="tDur" class="t" style="text-align:right">0:00.0</span>
   </div>
   <div id="activePiece" class="tip" style="text-align:center" hidden></div>
-  <div id="trimLoupe" hidden><canvas width="264" height="148"></canvas><output></output></div>
-  <main id="sheet">
     <div class="tool" data-tool="frame">
       <div id="draftBanner" class="banner" hidden><span>Есть черновик этого клипа с прошлого раза.</span><button id="restoreDraft">Вернуть</button></div>
       <div class="presets" id="presets"></div>
@@ -664,7 +664,22 @@ function drawTimeline(){
   const px=((video.currentTime||0)-start)/span*w;if(px>=0&&px<=w){c.fillStyle='#fff';c.fillRect(px-1,0,2,h);
   c.beginPath();c.arc(px,laneTop+laneHeight/2,5,0,7);c.fill();}
 }
-function tlSeek(clientX){const r=tl.getBoundingClientRect(),t=clamp(timelineView.start+clamp((clientX-r.left)/r.width,0,1)*timelineSpan(),0,dur());video.currentTime=t;const i=pieces().findIndex(([a,b])=>t>=a&&t<b);if(i>=0&&i!==ui.piece){selectPiece(i);renderCutTool();}pv.dirty=true;}
+let pendingTimelineSeek=null;
+function applyTimelineSeek(){
+  if(pendingTimelineSeek===null||video.seeking)return;
+  const target=pendingTimelineSeek;pendingTimelineSeek=null;
+  if(Math.abs(video.currentTime-target)>0.001)video.currentTime=target;
+  else{pv.dirty=true;ed.dirty=true;}
+}
+video.addEventListener('seeked',applyTimelineSeek);
+function tlSeek(clientX){
+  if(!videoOk){showError('Видео не загрузилось. Открой клип заново и проверь подключение.');return;}
+  const r=tl.getBoundingClientRect(),t=clamp(timelineView.start+clamp((clientX-r.left)/r.width,0,1)*timelineSpan(),0,dur());
+  pendingTimelineSeek=t;applyTimelineSeek();
+  const i=pieces().findIndex(([a,b])=>t>=a&&t<b);
+  if(i>=0&&i!==ui.piece){selectPiece(i);renderCutTool();}
+  pv.dirty=true;
+}
 function beginTrim(x,y){
   if(ui.tool!=='cut')return false;
   const rect=tl.getBoundingClientRect(),range=pieces()[ui.piece],xs=range.map(t=>rect.left+(t-timelineView.start)/timelineSpan()*rect.width);
